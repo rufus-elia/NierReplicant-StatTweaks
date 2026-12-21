@@ -1,0 +1,4 @@
+build/
+*.zip
+*.dll
+publish.bat
