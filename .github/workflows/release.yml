@@ -1,0 +1,48 @@
+# Builds StatTweaks.dll from this source and publishes it on the Releases page.
+# Runs when a version tag such as v1.1.1 is pushed (publish.bat "1.1.1" does that).
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build StatTweaks.dll
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pip install --quiet ziglang==0.17.1
+          sh build.sh
+
+      - name: Collect files and release notes
+        run: |
+          mkdir -p dist
+          cp build/StatTweaks.dll dist/
+          sed 's/\r*$/\r/' mod/StatTweaks/config.ini > dist/config.ini
+          VERSION="${GITHUB_REF_NAME#v}"
+          SRC="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          {
+            awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md
+            echo
+            echo "**Install:** put \`StatTweaks.dll\` and \`config.ini\` in \`LunarTear\\mods\\StatTweaks\\\` (needs Lunar Tear 1.2.8 or newer with \`EnablePlugins = true\`). When updating, keep your own \`config.ini\`."
+            echo
+            echo "**Licenses:** [GPL-2.0]($SRC/LICENSE). Includes [Dear ImGui]($SRC/third_party/imgui/LICENSE.txt) (MIT)."
+            echo
+            echo "SHA-256 of \`StatTweaks.dll\`: \`$(sha256sum dist/StatTweaks.dll | cut -d' ' -f1)\`"
+          } > notes.md
+          cat notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/StatTweaks.dll dist/config.ini \
+            --verify-tag --title "StatTweaks ${GITHUB_REF_NAME#v}" --notes-file notes.md

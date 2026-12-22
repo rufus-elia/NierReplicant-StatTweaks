@@ -133,8 +133,12 @@ font (YaHei, JhengHei, Yu Gothic, Malgun Gothic). To use another font, or if you
 - How the per-tier values are applied to the animation.
 
 ## Build
+
 - **Any OS:** `pip install ziglang`, then run `./build.sh`.
 - **Visual Studio:** `cmake -B build -A x64 && cmake --build build --config Release`
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) from the tagged source when a version tag
+like `v1.1.1` is pushed. Its section in `CHANGELOG.md` becomes the release notes.
 
 ## License
 GPL-2.0. The Lunar Tear API requires plugins that use it to be GPL-2 compatible. `include/` contains Lunar Tear's API headers, copied from commit 00d8fb4 of ifa-ifa/Lunar-Tear.
