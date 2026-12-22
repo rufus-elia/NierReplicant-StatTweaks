@@ -1,4 +1,6 @@
 build/
 *.zip
+*.rar
 *.dll
+StatTweaks-*/
 publish.bat

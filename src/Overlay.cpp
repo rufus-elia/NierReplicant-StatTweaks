@@ -240,20 +240,7 @@ void SetupStyle(float scale) {
     s.Colors[ImGuiCol_WindowBg].w = 0.94f;
     s.ScaleAllSizes(scale);
 
-    ImGuiIO& io = ImGui::GetIO();
-    char path[MAX_PATH] = {};
-    UINT n = GetWindowsDirectoryA(path, MAX_PATH);
-    ImFont* font = nullptr;
-    if (n > 0 && n < MAX_PATH - 32) {
-        strcat_s(path, MAX_PATH, "\\Fonts\\segoeui.ttf");
-        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
-            font = io.Fonts->AddFontFromFileTTF(path, 18.0f * scale);
-    }
-    if (!font) {
-        ImFontConfig fc;
-        fc.SizePixels = 13.0f * scale;
-        io.Fonts->AddFontDefault(&fc);
-    }
+    InitMenuFont(scale);
 }
 
 bool InitImGui(IDXGISwapChain* sc) {
@@ -418,6 +405,9 @@ void DrawMenu(bool justOpened) {
     // --- inventory
     if (ImGui::CollapsingHeader("Inventory")) DrawInventory();
 
+    // --- playtime
+    if (ImGui::CollapsingHeader("Playtime")) DrawPlaytime();
+
     // --- config
     if (ImGui::CollapsingHeader("Config")) {
         bool dbg = cfg.debug;
@@ -449,6 +439,7 @@ void Frame(IDXGISwapChain* sc) {
     PumpApplyStats();
     PumpInventory();
     PumpGarden();
+    PumpPlaytime();
 
     PollGamepadCombo();
     bool open = menuOpen;
@@ -471,6 +462,8 @@ void Frame(IDXGISwapChain* sc) {
     }
     bool justOpened = !g_wasOpen;
     g_wasOpen = true;
+
+    if (RefreshCatalogue()) EnsureMenuGlyphs(CatalogueText());   // before the frame starts
 
     ImGui::GetIO().MouseDrawCursor = true;   // the game hides the system cursor
     ImGui_ImplDX11_NewFrame();

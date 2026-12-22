@@ -32,6 +32,7 @@ struct Config {
     std::atomic<bool>   fishOnePull{false};       // fishing: first good pull drains the fish's stamina
     std::atomic<bool>   gardenNeverWither{false}; // ripe crops / seeding flowers never wither
     std::atomic<bool>   gardenMaxYield{false};    // harvests give the most the game's formula allows
+    std::atomic<bool>   bigRecoveryStacks{false}; // recovery items stack to 99 instead of 10
     std::atomic<int>    gardenCrossMult{1};       // crossbreed chance multiplier (1 = normal, 100 = always)
 };
 
@@ -80,8 +81,26 @@ void ApplyFishing();               // keeps the game's one-pull switch in sync w
 // Inventory editor (Inventory.cpp)
 void PumpInventory();              // every frame: hands queued edits to the game thread
 void DrawInventory();              // menu section
+bool RefreshCatalogue();           // (re)reads the names if needed; true if they changed
+std::string CatalogueText();       // all names, for the font
 bool GameInPlay();                 // a save is loaded, a player exists, not loading
 std::string GameItemName(int id);  // item name in the game's language
+
+// Stack limit for recovery items (Stacks.cpp)
+void EnableStacks();
+void ApplyStacks();
+bool BigStacksAvailable();
+bool BigStacksOn();
+
+// Menu fonts (MenuFont.cpp)
+int  GameLanguage();               // 1 ja, 2 en, 3 fr, 4 de, 5 it, 6 es, 7 zh-CN, 8 zh-TW, 9 ko
+void InitMenuFont(float scale);
+void EnsureMenuGlyphs(const std::string& text);
+std::wstring MenuFontSetting();    // [Menu] font as a full path, empty if not set
+
+// Playtime editor (Playtime.cpp)
+void PumpPlaytime();
+void DrawPlaytime();
 
 // Garden (Garden.cpp)
 bool InstallGardenHooks();

@@ -286,6 +286,17 @@ void Log(LT_LogLevel lvl, const char* fmt, ...) {
     api->Log(handle, lvl, buf);
 }
 
+// [Menu] font: full path, or a file next to config.ini.
+std::wstring MenuFontSetting() {
+    wchar_t raw[MAX_PATH] = {}, path[MAX_PATH] = {};
+    if (!GetPrivateProfileStringW(L"Menu", L"font", L"", raw, MAX_PATH, g_configPath) || !raw[0]) return {};
+    DWORD n = ExpandEnvironmentStringsW(raw, path, MAX_PATH);
+    std::wstring p = (n > 0 && n <= MAX_PATH) ? path : raw;
+    if (p.size() > 1 && (p[1] == L':' || p[0] == L'\\' || p[0] == L'/')) return p;
+    std::wstring dir = g_configPath;
+    return dir.substr(0, dir.find_last_of(L"\\/") + 1) + p;
+}
+
 void LoadConfig() {
     cfg.maxHp        = Clamp(IniReal(L"Stats", L"max_hp",        1.0), 0.01, 100.0);
     cfg.maxMp        = Clamp(IniReal(L"Stats", L"max_mp",        1.0), 0.01, 100.0);
@@ -301,6 +312,8 @@ void LoadConfig() {
     cfg.reloadKey    = static_cast<int>(IniInt(L"Hotkeys", L"reload_config", VK_F9));
     cfg.menuKey      = static_cast<int>(IniInt(L"Menu", L"open_key", VK_INSERT));
     cfg.gamepadMenuCombo = IniBool(L"Menu", L"gamepad_l3_r3", true);
+    cfg.bigRecoveryStacks = IniBool(L"Inventory", L"recovery_stack_99", false);
+    ApplyStacks();
     cfg.parryEnabled      = IniBool(L"Parry", L"enabled", true);
     cfg.parryExtendMs     = static_cast<int>(Clamp(static_cast<double>(IniInt(L"Parry", L"extend_ms", 0)), 0.0, 2000.0));
     cfg.parryRequireGuard = IniBool(L"Parry", L"end_early", true);
@@ -332,6 +345,8 @@ bool SaveConfig() {
     ok &= WritePrivateProfileStringW(L"Garden", L"max_yield", cfg.gardenMaxYield ? L"true" : L"false",
                                      g_configPath) != 0;
     ok &= WriteInt(L"Garden", L"crossbreed_multiplier", cfg.gardenCrossMult);
+    ok &= WritePrivateProfileStringW(L"Inventory", L"recovery_stack_99", cfg.bigRecoveryStacks ? L"true" : L"false",
+                                     g_configPath) != 0;
     Log(ok ? LT_LOG_INFO : LT_LOG_ERROR, ok ? "Config saved" : "Could not save config.ini");
     return ok;
 }
@@ -392,6 +407,7 @@ void LunarTearPluginInit(const LunarTearAPI* a, LT_PluginHandle h) {
     if (!FindConfigPath()) Log(LT_LOG_WARNING, "StatTweaks: could not locate config.ini, using defaults");
     LoadConfig();
     EnableFishing();
+    EnableStacks();
 
     bool ok = InstallHook(exeBase + RVA_LOAD_STATS, (void*)&Hook_LoadStats, (void**)&g_origLoadStats, "LoadStats");
     ok &= InstallHook(exeBase + RVA_GET_STRENGTH, (void*)&Hook_GetStrength, (void**)&g_origGetStrength, "GetStrength");

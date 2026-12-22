@@ -55,6 +55,8 @@ Menu -> **Inventory** (works once a save is loaded):
 * **Items** by tab (Recovery, Cultivation, Fishing, Materials, Key items, Documents, Maps), with names
   in your game's language and a search box. Type a count, use +/-, **Max** or **0**, or "Max all" per tab.
   Stack limits are the game's own: recovery items 10, everything else 99, key items/documents/maps 1.
+  Optional: **Recovery items stack to 99** (Recovery tab, or `[Inventory] recovery_stack_99 = true`). It
+  applies to pickups and shops too. Turned off or without the mod, the game trims stacks back to 10.
 * **Weapons** - add any of the 33 weapons or set Lv1-4. Weapons are never removed. Kainé's own weapons
   are not listed.
 
@@ -62,6 +64,12 @@ Story tabs (Key items, Documents, Maps) are hidden behind a button: getting ques
 break quests. Every change goes through the game's own functions (the ones its quest scripts use) on the
 game thread, and is written to your save the next time you save. Lunar Tear backs up your save every time
 the game starts (`LunarTear\backups`). The editor is off while playing as Kainé.
+
+## Playtime
+
+Menu -> **Playtime**: shows the loaded save's playtime and lets you set it (hours and minutes). It also says
+whether the save can still get the *Lightspeed Fighter* achievement, which the game checks once, when you save
+your clear data after Ending A with less than 15 hours on the clock.
 
 ## In-game menu
 - **Insert** opens or closes it, as does **L3 + R3** on a gamepad. **Esc** also closes it.
@@ -71,6 +79,10 @@ the game starts (`LunarTear\backups`). The editor is off while playing as Kainé
 - **Config:** save to `config.ini`, reload it, reset everything to 1.0, and toggle the debug log.
 - **While the menu is open, the game doesn't receive your keyboard, mouse or controller input,** so you won't swing or move the camera by accident. The game keeps running, so open the menu somewhere safe.
 - The menu is drawn with Dear ImGui (MIT license, `third_party/imgui`).
+
+Item names appear in the game's language. For Chinese, Japanese and Korean the menu adds the matching Windows
+font (YaHei, JhengHei, Yu Gothic, Malgun Gothic). To use another font, or if your system lacks them, set
+`[Menu] font` to a .ttf/.ttc/.otf file (full path, or a file next to `config.ini`) and restart the game.
 
 ## Hotkeys (game window focused)
 - **F8**: turn the Strength boost on or off. Takes effect on your next swing. A high beep means on, a low beep means off.

@@ -75,6 +75,8 @@ struct Weapon { int index; std::string name; };
 std::vector<Item>   g_items;
 std::vector<Weapon> g_weapons;
 bool                g_catalogued = false;
+int                 g_catalogueLang = 0;
+SRWLOCK             g_catalogueLock = SRWLOCK_INIT;
 ULONGLONG           g_lastCatalogTry = 0;
 
 Group GroupOf(uint32_t category) {
@@ -88,6 +90,9 @@ Group GroupOf(uint32_t category) {
         default: return G_KEY;
     }
 }
+
+// The limit right now: recovery items are 99 while the bigger-stacks option is on.
+int CapNow(const Item& it) { return it.cap == 10 && BigStacksOn() ? 99 : it.cap; }
 
 int CapOf(uint32_t category) { return (category & 0xF0) ? 1 : ((category & 1) ? 10 : 99); }
 
@@ -113,10 +118,11 @@ bool TextFor(int textId, std::string& out) {
     return true;
 }
 
-void BuildCatalogue() {
-    g_items.clear();
-    g_weapons.clear();
-    if (!*reinterpret_cast<void* const*>(exeBase + RVA_ITEM_TABLE)) return;   // not loaded yet
+// Reads the game's tables into new lists and swaps them in. Render thread only.
+bool BuildCatalogue() {
+    if (!*reinterpret_cast<void* const*>(exeBase + RVA_ITEM_TABLE)) return false;   // not loaded yet
+    std::vector<Item> items;
+    std::vector<Weapon> weapons;
 
     void* const* recs = ItemRecords();
     for (int id = 0; id < ITEM_COUNT; ++id) {
@@ -125,7 +131,7 @@ void BuildCatalogue() {
         uint32_t category = Read<uint32_t>(r, 0x4);
         Item it{id, CapOf(category), GroupOf(category), {}};
         if (!TextFor(Read<int32_t>(r, 0xC), it.name)) continue;   // unused / placeholder entries
-        g_items.push_back(it);
+        items.push_back(it);
     }
 
     void* const* wrecs = WeaponRecords();
@@ -136,25 +142,23 @@ void BuildCatalogue() {
         if (textId < WEAPON_TEXT_FIRST || textId >= WEAPON_TEXT_END) continue;
         Weapon w{i, {}};
         if (!TextFor(textId, w.name)) continue;
-        g_weapons.push_back(w);
+        weapons.push_back(w);
     }
+    if (items.size() < 100 || weapons.empty()) return false;   // tables not fully there yet
 
-    if (g_items.size() < 100 || g_weapons.empty()) {   // tables not fully there yet - try again later
-        g_items.clear();
-        g_weapons.clear();
-        return;
-    }
+    AcquireSRWLockExclusive(&g_catalogueLock);                 // the game thread reads these while applying edits
+    g_items.swap(items);
+    g_weapons.swap(weapons);
+    ReleaseSRWLockExclusive(&g_catalogueLock);
     g_catalogued = true;
-    Log(LT_LOG_INFO, "Inventory: %d items, %d weapons found", (int)g_items.size(), (int)g_weapons.size());
-    int per[G_COUNT] = {};
-    for (const auto& it : g_items) ++per[it.group];
-    Log(LT_LOG_INFO, "Inventory: recovery %d, cultivation %d, fishing %d, materials %d, key %d, documents %d, maps %d",
-        per[0], per[1], per[2], per[3], per[4], per[5], per[6]);
+    Log(LT_LOG_INFO, "Inventory: %d items, %d weapons found (game language %d)", (int)g_items.size(),
+        (int)g_weapons.size(), GameLanguage());
     if (cfg.debug) {
         for (const auto& it : g_items)
             Log(LT_LOG_INFO, "  item %3d  cap %2d  %-11s %s", it.id, it.cap, kGroupNames[it.group], it.name.c_str());
         for (const auto& w : g_weapons) Log(LT_LOG_INFO, "  weapon %2d  %s", w.index, w.name.c_str());
     }
+    return true;
 }
 
 // ---- state checks -------------------------------------------------------------------------------
@@ -216,7 +220,8 @@ void ApplyOp(const Op& op) {
         const Item* it = FindItem(op.id);
         if (!it || KaineMode()) return;
         int before = ItemCount(op.id);
-        int want = op.value < 0 ? 0 : (op.value > it->cap ? it->cap : op.value);
+        int cap = CapNow(*it);
+        int want = op.value < 0 ? 0 : (op.value > cap ? cap : op.value);
         if (want == before) return;
         reinterpret_cast<SetItemNumFn>(exeBase + RVA_SET_ITEM_NUM)(
             reinterpret_cast<void*>(exeBase + RVA_ITEM_RECORDS), op.id, static_cast<uint8_t>(want));
@@ -253,7 +258,9 @@ void InventoryTask(void*) {
     ops.swap(g_ops);
     g_pending = false;
     ReleaseSRWLockExclusive(&g_lock);
+    AcquireSRWLockShared(&g_catalogueLock);
     for (const auto& op : ops) ApplyOp(op);
+    ReleaseSRWLockShared(&g_catalogueLock);
 }
 
 // ---- menu helpers -------------------------------------------------------------------------------
@@ -273,13 +280,17 @@ void ItemTable(Group group) {
         return;
     }
     if (!story) {
-        int cap = group == G_RECOVERY ? 10 : 99;
+        int cap = group == G_RECOVERY && !BigStacksOn() ? 10 : 99;
         char label[64];
         snprintf(label, sizeof(label), "Max all %s (%d)", kGroupNames[group], cap);
         if (ImGui::Button(label))
-            for (const auto& it : g_items) if (it.group == group) Enqueue(OP_ITEM, it.id, it.cap);
-        ImGui::SameLine();
-        ImGui::TextDisabled("(recovery items stack to 10, the rest to 99)");
+            for (const auto& it : g_items) if (it.group == group) Enqueue(OP_ITEM, it.id, CapNow(it));
+        if (group == G_RECOVERY && BigStacksAvailable()) {
+            bool big = cfg.bigRecoveryStacks;
+            if (ImGui::Checkbox("Recovery items stack to 99 (normally 10)", &big)) { cfg.bigRecoveryStacks = big; ApplyStacks(); }
+            ImGui::TextDisabled("Applies everywhere: pickups, shops and this editor. If you turn it off or\n"
+                                "remove the mod, the game trims stacks back to 10.");
+        }
     }
 
     float h = ImGui::GetTextLineHeightWithSpacing() * 14.0f;
@@ -301,9 +312,9 @@ void ItemTable(Group group) {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
         int v = count;
-        if (ImGui::InputInt("##n", &v, 1, 10)) Enqueue(OP_ITEM, it.id, v < 0 ? 0 : (v > it.cap ? it.cap : v));
+        if (ImGui::InputInt("##n", &v, 1, 10)) Enqueue(OP_ITEM, it.id, v < 0 ? 0 : (v > CapNow(it) ? CapNow(it) : v));
         ImGui::TableNextColumn();
-        if (ImGui::SmallButton("Max")) Enqueue(OP_ITEM, it.id, it.cap);
+        if (ImGui::SmallButton("Max")) Enqueue(OP_ITEM, it.id, CapNow(it));
         ImGui::SameLine();
         if (ImGui::SmallButton("0")) Enqueue(OP_ITEM, it.id, 0);
         ImGui::PopID();
@@ -362,6 +373,24 @@ void WeaponTable() {
 
 bool GameInPlay() { return InGame(); }
 
+bool RefreshCatalogue() {
+    int lang = GameLanguage();
+    if (g_catalogued && lang == g_catalogueLang) return false;
+    ULONGLONG now = GetTickCount64();
+    if (now - g_lastCatalogTry < 1000) return false;
+    g_lastCatalogTry = now;
+    if (!InGame() || !BuildCatalogue()) return false;
+    g_catalogueLang = lang;
+    return true;
+}
+
+std::string CatalogueText() {
+    std::string all;
+    for (const auto& it : g_items) all += it.name;
+    for (const auto& w : g_weapons) all += w.name;
+    return all;
+}
+
 std::string GameItemName(int id) {
     std::string name;
     if (id >= 0 && id < ITEM_COUNT && *reinterpret_cast<void* const*>(exeBase + RVA_ITEM_TABLE)) {
@@ -385,8 +414,6 @@ void DrawInventory() {
         ImGui::TextDisabled("Load your save first - the editor works once you're in the game.");
         return;
     }
-    ULONGLONG now = GetTickCount64();
-    if (!g_catalogued && now - g_lastCatalogTry > 1000) { g_lastCatalogTry = now; BuildCatalogue(); }
     if (!g_catalogued) { ImGui::TextDisabled("Waiting for the game's item tables..."); return; }
     if (KaineMode()) { ImGui::TextDisabled("The editor is off while you're playing as Kainé."); return; }
 
