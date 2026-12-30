@@ -57,8 +57,8 @@ Menu -> **Inventory** (works once a save is loaded):
   Stack limits are the game's own: recovery items 10, everything else 99, key items/documents/maps 1.
   Optional: **Recovery items stack to 99** (Recovery tab, or `[Inventory] recovery_stack_99 = true`). It
   applies to pickups and shops too. Turned off or without the mod, the game trims stacks back to 10.
-* **Weapons** - add any of the 33 weapons or set Lv1-4. Weapons are never removed. Kainé's own weapons
-  are not listed.
+* **Weapons** - add any of the 34 weapons, including Kainé's Sword (normally found after Ending E), or set
+  Lv1-4. Weapons are never removed. The four NieR:Automata DLC weapons are listed when your save has them.
 
 Story tabs (Key items, Documents, Maps) are hidden behind a button: getting quest items early can skip or
 break quests. Every change goes through the game's own functions (the ones its quest scripts use) on the

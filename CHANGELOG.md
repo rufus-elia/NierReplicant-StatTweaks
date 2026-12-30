@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+**Added**
+- Weapons tab: Kainé's Sword, which the game normally gives you after Ending E.
+- Weapons tab: the four NieR:Automata DLC weapons can be levelled, if your save has them.
+
 ## 1.1.1
 
 **Added**

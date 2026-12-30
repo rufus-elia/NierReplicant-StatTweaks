@@ -48,8 +48,12 @@ constexpr size_t OFF_KAINE_MODE    = 0xE30;   // 1 while playing as Kainé (her 
 constexpr int ITEM_COUNT   = 0x300;
 constexpr int WEAPON_COUNT = 64;
 constexpr int MAX_GOLD     = 9999999;
-// Weapon names live at text IDs 3000000 + 100*n. 3003300+ are Kainé's own weapons (Kainé segment).
-constexpr int WEAPON_TEXT_FIRST = 3000000, WEAPON_TEXT_END = 3003300;
+// Weapon names live at text IDs 3000000 + 100*n. The last one, Kainé's Sword, is a normal weapon for Nier: the
+// game hands it to him at her shack after Ending E (script Kaines_Sword_Get). "Kainé's Axe" has a name but no
+// weapon record. The four NieR:Automata DLC weapons are named elsewhere (1507600-1507900); they are listed
+// only when the save already has them, so the DLC stays what unlocks them.
+constexpr int WEAPON_TEXT_FIRST = 3000000, WEAPON_TEXT_LAST = 3003300;
+constexpr int DLC_WEAPON_TEXT_FIRST = 1507600, DLC_WEAPON_TEXT_LAST = 1507900;
 
 using GetItemCountFn   = uint64_t(*)(void* save, unsigned id);
 using SetItemNumFn     = uint8_t(*)(void* records, int id, uint8_t count);
@@ -70,7 +74,7 @@ const char* kGroupNames[G_COUNT] = {"Recovery", "Cultivation", "Fishing", "Mater
                                     "Key items", "Documents", "Maps"};
 
 struct Item { int id; int cap; Group group; std::string name; };
-struct Weapon { int index; std::string name; };
+struct Weapon { int index; bool dlc; std::string name; };
 
 std::vector<Item>   g_items;
 std::vector<Weapon> g_weapons;
@@ -139,8 +143,9 @@ bool BuildCatalogue() {
         const void* r = wrecs[i];
         if (!r) continue;
         int textId = Read<int32_t>(r, 0x14);
-        if (textId < WEAPON_TEXT_FIRST || textId >= WEAPON_TEXT_END) continue;
-        Weapon w{i, {}};
+        bool dlc = textId >= DLC_WEAPON_TEXT_FIRST && textId <= DLC_WEAPON_TEXT_LAST;
+        if (!dlc && (textId < WEAPON_TEXT_FIRST || textId > WEAPON_TEXT_LAST)) continue;
+        Weapon w{i, dlc, {}};
         if (!TextFor(textId, w.name)) continue;
         weapons.push_back(w);
     }
@@ -187,8 +192,10 @@ const Item* FindItem(int id) {
     for (const auto& it : g_items) if (it.id == id) return &it;
     return nullptr;
 }
-bool IsListedWeapon(int index) {
-    for (const auto& w : g_weapons) if (w.index == index) return true;
+// Can this weapon be added or levelled? DLC weapons only if the save already has them.
+bool Editable(const Weapon& w) { return !w.dlc || WeaponLevel(w.index) >= 0; }
+bool IsEditableWeapon(int index) {
+    for (const auto& w : g_weapons) if (w.index == index) return Editable(w);
     return false;
 }
 
@@ -237,7 +244,7 @@ void ApplyOp(const Op& op) {
         break;
     }
     case OP_WEAPON: {
-        if (KaineMode() || !IsListedWeapon(op.id)) return;
+        if (KaineMode() || !IsEditableWeapon(op.id)) return;
         int before = WeaponLevel(op.id);
         int want = op.value < 0 ? 0 : (op.value > 3 ? 3 : op.value);   // never removes a weapon
         if (want == before) return;
@@ -324,12 +331,16 @@ void ItemTable(Group group) {
 
 void WeaponTable() {
     if (KaineMode()) { ImGui::TextDisabled("Weapons can't be changed while playing as Kainé."); return; }
-    int owned = 0;
-    for (const auto& w : g_weapons) if (WeaponLevel(w.index) >= 0) ++owned;
-    ImGui::Text("Owned: %d / %d", owned, (int)g_weapons.size());
+    int owned = 0, total = 0;
+    for (const auto& w : g_weapons) {
+        if (!Editable(w)) continue;
+        ++total;
+        if (WeaponLevel(w.index) >= 0) ++owned;
+    }
+    ImGui::Text("Owned: %d / %d", owned, total);
     ImGui::SameLine();
     if (ImGui::Button("Get all (Lv1)"))
-        for (const auto& w : g_weapons) if (WeaponLevel(w.index) < 0) Enqueue(OP_WEAPON, w.index, 0);
+        for (const auto& w : g_weapons) if (Editable(w) && WeaponLevel(w.index) < 0) Enqueue(OP_WEAPON, w.index, 0);
     ImGui::SameLine();
     if (ImGui::Button("Max all owned (Lv4)"))
         for (const auto& w : g_weapons) if (WeaponLevel(w.index) >= 0) Enqueue(OP_WEAPON, w.index, 3);
@@ -345,7 +356,7 @@ void WeaponTable() {
     ImGui::TableSetupColumn("lv", ImGuiTableColumnFlags_WidthStretch, 1.7f);
     int equipped = EquippedWeapon();
     for (const auto& w : g_weapons) {
-        if (!Matches(w.name.c_str())) continue;
+        if (!Editable(w) || !Matches(w.name.c_str())) continue;
         ImGui::PushID(w.index);
         ImGui::TableNextRow();
         int lv = WeaponLevel(w.index);
